@@ -1,158 +1,167 @@
-/**
- * @file Lexer.cpp
- * @author Marek Dolezel
- * @brief Lexer
- * @version 0.1
- * @copyright Copyright (c) 2023
- */
-
-#include <iostream>
 #include "Lexer.hpp"
 #include "Token.hpp"
-#include <string>
+#include <unordered_map>
 
-Token* Lexer::getToken() {
-  const char *oneCharSymbols = "+-*(){};,:";
-  TokenType oneCharSymbols_TokenTypes[] = {
-      TokenType::Plus, TokenType::Minus, TokenType::Star, TokenType::LeftParenthesis, TokenType::RightParenthesis,
-      TokenType::LeftBrace, TokenType::RightBrace, TokenType::Semicolon, TokenType::Comma, TokenType::Colon};
+static std::unordered_map<std::string, TokenType> keywords = {
+    {"print", TokenType::Print},   {"if", TokenType::If},
+    {"else", TokenType::Else},     {"while", TokenType::While},
+    {"func", TokenType::Func},     {"return", TokenType::Return},
+    {"true", TokenType::True},     {"false", TokenType::False}};
 
-  std::string attribute; // identifiers and literals have attributes, for example: 42 is represented as token <LiteralInt, "42">
+Lexer::Lexer(const std::string &source) : source(source) {}
 
-  // Skip over whitespace
-  char c = Lexer::GetSymbol();
-  while (c == '\t' || c == ' ' || c == '\n')
-    c = Lexer::GetSymbol();
-
-  if (c == '\0')
-    return new Token(TokenType::EndOfFile);
-
-  // Comments (C style)
-  if (c == '/' && Lexer::GetSymbol(false) == '/') {
-    while ((c = Lexer::GetSymbol()) != '\n')
-      ;
-    c = Lexer::GetSymbol();
+std::vector<Token> Lexer::scanTokens() {
+  while (current < source.length()) {
+    start = current;
+    scanToken();
   }
 
-  // Comment C++ style
-  if (c == '/' && Lexer::GetSymbol(false) == '*') {
-    Lexer::GetSymbol(); // must eat star after slash
-    while ((c = Lexer::GetSymbol()) != '*' || Lexer::GetSymbol(false) != '/')
-      ; // TODO fix this condition
-  }
+  tokens.emplace_back(TokenType::EndOfFile, "", line);
+  return tokens;
+}
 
-  // Just slash, there was no additional slash or star
-  if (c == '/') {
-    attribute.push_back(c);
-    return new Token(TokenType::Slash);
-  }
-
-  // identifier
-  if (isalpha(c) || c == '$' || c == '_') {
-    attribute.push_back(c);
-    c = Lexer::GetSymbol();
-    while (isalnum(c) || c == '$' || c == '_') {
-      attribute.push_back(c);
-      c = Lexer::GetSymbol();
+void Lexer::scanToken() {
+  char c = advance();
+  switch (c) {
+  case '(':
+    addToken(TokenType::LeftParen);
+    break;
+  case ')':
+    addToken(TokenType::RightParen);
+    break;
+  case '{':
+    addToken(TokenType::LeftBrace);
+    break;
+  case '}':
+    addToken(TokenType::RightBrace);
+    break;
+  case ',':
+    addToken(TokenType::Comma);
+    break;
+  case '-':
+    addToken(TokenType::Minus);
+    break;
+  case '+':
+    addToken(TokenType::Plus);
+    break;
+  case '*':
+    addToken(TokenType::Star);
+    break;
+  case '!':
+    addToken(match('=') ? TokenType::NotEqual : TokenType::Error);
+    break;
+  case '=':
+    addToken(match('=') ? TokenType::Equal : TokenType::Assign);
+    break;
+  case '<':
+    addToken(match('=') ? TokenType::LessThanOrEqual : TokenType::LessThan);
+    break;
+  case '>':
+    addToken(match('=') ? TokenType::GreaterThanOrEqual
+                        : TokenType::GreaterThan);
+    break;
+  case '/':
+    if (match('/')) {
+      while (peek() != '\n' && current < source.length())
+        advance();
+    } else {
+      addToken(TokenType::Slash);
     }
-    this->m_index--; // do not eat symbol after identifier, keyword
-;
-    return new Token(TokenType::Identifier);
-  }
-
-  // arrow
-  if (c == '-' && Lexer::GetSymbol(false) == '>') {
-    Lexer::GetSymbol(); // must eat star after minus
-                        //
-    return new Token(TokenType::Arrow);
-  }
-
-  // one symbol tokens
-  if (c == '+' || c == '-' || c == '*' || c == '(' || c == ')' || c == '{' ||
-      c == '}' || c == ';' || c == ',' || c == ':') {
-    attribute.push_back(c);
-    for (int i = 0; i < 10; i++)
-      if (c == oneCharSymbols[i]) {
-        return new Token(oneCharSymbols_TokenTypes[i]);
-      }
-  }
-
-  // string literals
-  if (c == '"') {
-    c = Lexer::GetSymbol();
-    while (c >= 32 && c <= 127 && c != '"') {
-      attribute.push_back(c);
-      c = Lexer::GetSymbol();
+    break;
+  case ' ':
+  case '\r':
+  case '\t':
+    break;
+  case '\n':
+    line++;
+    break;
+  case '"':
+    string();
+    break;
+  default:
+    if (isdigit(c)) {
+      number();
+    } else if (isalpha(c) || c == '_') {
+      identifier();
+    } else {
+      // Error
+      addToken(TokenType::Error, "Unexpected character.");
     }
-    return new Token(TokenType::LiteralString, attribute);
+    break;
+  }
+}
+
+char Lexer::advance() { return source[current++]; }
+
+void Lexer::addToken(TokenType type) { addToken(type, ""); }
+
+void Lexer::addToken(TokenType type, const std::string &literal) {
+  std::string text = source.substr(start, current - start);
+  tokens.emplace_back(type, text, line);
+}
+
+bool Lexer::match(char expected) {
+  if (current >= source.length())
+    return false;
+  if (source[current] != expected)
+    return false;
+
+  current++;
+  return true;
+}
+
+char Lexer::peek() {
+  if (current >= source.length())
+    return '\0';
+  return source[current];
+}
+
+void Lexer::string() {
+  while (peek() != '"' && current < source.length()) {
+    if (peek() == '\n')
+      line++;
+    advance();
   }
 
-  // character literals
-  if (c == '\'' && Lexer::GetSymbol(false) >= 32 && Lexer::GetSymbol(false) <= 127) {
-    c = Lexer::GetSymbol(); // letter inside ''
-    attribute.push_back(c);
-    if (Lexer::GetSymbol() == '\'')
-      return new Token(TokenType::LiteralChar, attribute);
-    else
-      return new Token(TokenType::Error);
+  if (current >= source.length()) {
+    addToken(TokenType::Error, "Unterminated string.");
+    return;
   }
 
-  // numeric literals
-  if (isnumber(c)) {
-    while (isnumber(c)) {
-      attribute.push_back(c);
-      c = Lexer::GetSymbol();
-    }
+  advance(); // The closing ".
 
-    if (c == '.') {
-      attribute.push_back(c);
-      c = Lexer::GetSymbol();
-      while (isnumber(c)) {
-        attribute.push_back(c);
-        c = Lexer::GetSymbol();
-      }
-      this->m_index--; // for next run of lexer
-      return new Token(TokenType::LiteralDouble, attribute); 
+  // Trim the surrounding quotes.
+  std::string value = source.substr(start + 1, current - start - 2);
+  addToken(TokenType::String, value);
+}
 
-    }
-    this->m_index--; // do not eat symbol after numeric literal
-    return new Token(TokenType::LiteralInt, attribute);
+void Lexer::number() {
+  while (isdigit(peek()))
+    advance();
+
+  if (peek() == '.' && isdigit(peekNext())) {
+    advance();
+    while (isdigit(peek()))
+      advance();
   }
 
-  // comparison operators
-  if (c == '=' || c == '>' || c == '<' || c == '!') {
-    attribute.push_back(c);
-    if (Lexer::GetSymbol(false) ==
-        '=') { // just look what next symbol is. if next symbol is something
-               // else than equals, then we don't have to decrement index
-      attribute = attribute + GetSymbol(false);
-      GetSymbol();
-      // string_add_char(attribute, Lexer::GetSymbol(false));
-      // Lexer::GetSymbol();
-      switch (c) {
-      case '=':
-        return new Token(TokenType::OperatorComparison);
-      case '>':
-        return new Token(TokenType::OperatorGreaterThanEqual);
-      case '<':
-        return new Token(TokenType::OperatorLessThanEqual);
-      case '!':
-        return new Token(TokenType::OperatorNotEqual);
-      }
-    }
+  addToken(TokenType::Number, source.substr(start, current - start));
+}
 
-    // next symbol is not equal symbol, but something else
-    switch (c) {
-    case '=':
-      return new Token(TokenType::OperatorAssignment);
-    case '>':
-      return new Token(TokenType::OperatorGreaterThan);
-    case '<':
-      return new Token(TokenType::OperatorLessThan);
-    case '!':
-      return new Token(TokenType::Error); // this is error
-    }
+char Lexer::peekNext() {
+  if (current + 1 >= source.length())
+    return '\0';
+  return source[current + 1];
+}
+
+void Lexer::identifier() {
+  while (isalnum(peek()) || peek() == '_')
+    advance();
+
+  std::string text = source.substr(start, current - start);
+  TokenType type = TokenType::Identifier;
+  if (keywords.count(text)) {
+    type = keywords[text];
   }
-
-  return new Token(TokenType::Error);
+  addToken(type);
 }

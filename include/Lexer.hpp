@@ -1,37 +1,32 @@
-/**
- *@file Lexer.hpp
- * @author Your Name Here (your email)
- * @brief Lexical analyzer for slang programs
- * @version 0.1
- * @copyright Copyright (c) 2023
- */
-
-
 #ifndef LEXER_HPP
 #define LEXER_HPP
 
 #include "Token.hpp"
-
-
-#include <optional>
 #include <string>
-#include <unordered_set>
+#include <vector>
 
 class Lexer {
-private:
-  std::unordered_set<std::string> keywords;
-  // Other lexer state variables...
-
 public:
-  Lexer(const std::unordered_set<std::string>& keywords) : keywords(keywords) {}
+  Lexer(const std::string& source);
+  std::vector<Token> scanTokens();
 
-  Token GetToken() {
-    // Implementation of GetToken
-    // Return Token of type Error if a lexical error occurs
-  }
+private:
+  void scanToken();
+  char advance();
+  void addToken(TokenType type);
+  void addToken(TokenType type, const std::string& literal);
+  bool match(char expected);
+  char peek();
+  char peekNext();
+  void string();
+  void number();
+  void identifier();
 
-  // Other methods...
+  const std::string source;
+  std::vector<Token> tokens;
+  int start = 0;
+  int current = 0;
+  int line = 1;
 };
-
 
 #endif
